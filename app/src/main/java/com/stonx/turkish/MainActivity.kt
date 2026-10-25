@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,10 +55,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val Red = androidx.compose.ui.graphics.Color(0xFFE30A17)
-private val Bg = androidx.compose.ui.graphics.Color(0xFF0F1115)
-private val Card = androidx.compose.ui.graphics.Color(0xFF1A1D24)
-private val Muted = androidx.compose.ui.graphics.Color(0xFF9AA0AC)
+val Red = androidx.compose.ui.graphics.Color(0xFFE30A17)
+val Bg = androidx.compose.ui.graphics.Color(0xFF0F1115)
+val Card = androidx.compose.ui.graphics.Color(0xFF1A1D24)
+val Muted = androidx.compose.ui.graphics.Color(0xFF9AA0AC)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,12 +89,17 @@ fun App() {
     var lectures by remember { mutableStateOf<List<Lecture>?>(null) }
     var selected by remember { mutableStateOf<Lecture?>(null) }
 
-    BackHandler(enabled = selected != null) { selected = null }
+    var viewing by remember { mutableStateOf<Entry?>(null) }
+
+    BackHandler(enabled = selected != null || viewing != null) {
+        if (viewing != null) viewing = null else selected = null
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             Repo.saveRoot(ctx, uri)
             selected = null
+            viewing = null
             root = uri
         }
     }
@@ -118,7 +124,23 @@ fun App() {
                     CircularProgressIndicator(color = Red)
                 }
                 list.isEmpty() -> Empty { picker.launch(null) }
-                sel != null -> LectureScreen(sel) { selected = null }
+                sel != null -> Box(Modifier.fillMaxSize()) {
+                    LectureScreen(sel, onView = { viewing = it }) { selected = null }
+                    val v = viewing
+                    if (v != null) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Bg)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {}
+                        ) {
+                            Viewer(v) { viewing = null }
+                        }
+                    }
+                }
                 else -> LectureList(list, onOpen = { selected = it }) { picker.launch(null) }
             }
         }
@@ -220,7 +242,7 @@ fun LectureCard(l: Lecture, onClick: () -> Unit) {
 }
 
 @Composable
-fun LectureScreen(l: Lecture, onBack: () -> Unit) {
+fun LectureScreen(l: Lecture, onView: (Entry) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var sections by remember { mutableStateOf<List<Section>?>(null) }
 
@@ -259,7 +281,7 @@ fun LectureScreen(l: Lecture, onBack: () -> Unit) {
                             color = Red, modifier = Modifier.padding(top = 8.dp)
                         )
                     }
-                    items(s.entries) { e -> EntryRow(e) }
+                    items(s.entries) { e -> EntryRow(e, onView) }
                 }
             }
         }
@@ -267,7 +289,7 @@ fun LectureScreen(l: Lecture, onBack: () -> Unit) {
 }
 
 @Composable
-fun EntryRow(e: Entry) {
+fun EntryRow(e: Entry, onView: (Entry) -> Unit) {
     val ctx = LocalContext.current
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -275,7 +297,9 @@ fun EntryRow(e: Entry) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable { Actions.open(ctx, e) }
+            .clickable {
+                if (e.kind == Kind.DOC || e.kind == Kind.OTHER) Actions.open(ctx, e) else onView(e)
+            }
     ) {
         Row(
             Modifier.padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
