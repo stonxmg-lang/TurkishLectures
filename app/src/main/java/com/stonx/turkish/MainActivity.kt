@@ -2,11 +2,13 @@ package com.stonx.turkish
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -83,10 +86,14 @@ fun App() {
     val ctx = LocalContext.current
     var root by remember { mutableStateOf(Repo.savedRoot(ctx)) }
     var lectures by remember { mutableStateOf<List<Lecture>?>(null) }
+    var selected by remember { mutableStateOf<Lecture?>(null) }
+
+    BackHandler(enabled = selected != null) { selected = null }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             Repo.saveRoot(ctx, uri)
+            selected = null
             root = uri
         }
     }
@@ -104,13 +111,15 @@ fun App() {
     Scaffold(containerColor = Bg) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             val list = lectures
+            val sel = selected
             when {
                 root == null -> Welcome { picker.launch(null) }
                 list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Red)
                 }
                 list.isEmpty() -> Empty { picker.launch(null) }
-                else -> LectureList(list) { picker.launch(null) }
+                sel != null -> LectureScreen(sel) { selected = null }
+                else -> LectureList(list, onOpen = { selected = it }) { picker.launch(null) }
             }
         }
     }
@@ -151,7 +160,7 @@ fun Empty(onPick: () -> Unit) {
 }
 
 @Composable
-fun LectureList(items: List<Lecture>, onChangeFolder: () -> Unit) {
+fun LectureList(items: List<Lecture>, onOpen: (Lecture) -> Unit, onChangeFolder: () -> Unit) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -167,13 +176,20 @@ fun LectureList(items: List<Lecture>, onChangeFolder: () -> Unit) {
             }
             Spacer(Modifier.height(4.dp))
         }
-        items(items) { LectureCard(it) }
+        items(items) { l -> LectureCard(l) { onOpen(l) } }
     }
 }
 
 @Composable
-fun LectureCard(l: Lecture) {
-    Surface(shape = RoundedCornerShape(18.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+fun LectureCard(l: Lecture, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Card,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { onClick() }
+    ) {
         Row(
             Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -202,3 +218,81 @@ fun LectureCard(l: Lecture) {
         }
     }
 }
+
+@Composable
+fun LectureScreen(l: Lecture, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var sections by remember { mutableStateOf<List<Section>?>(null) }
+
+    LaunchedEffect(l.uri) {
+        sections = withContext(Dispatchers.IO) {
+            runCatching { Repo.loadLecture(ctx, l.uri) }.getOrDefault(emptyList())
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onBack) { Text("→ رجوع", color = Muted) }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "المحاضرة " + String.format(Locale.US, "%02d", l.number),
+                fontSize = 22.sp, fontWeight = FontWeight.Bold
+            )
+        }
+        val secs = sections
+        if (secs == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Red)
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                for (s in secs) {
+                    item {
+                        Text(
+                            s.title, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            color = Red, modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                    items(s.entries) { e -> EntryRow(e) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EntryRow(e: Entry) {
+    val ctx = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Card,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { Actions.open(ctx, e) }
+    ) {
+        Row(
+            Modifier.padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(e.kind.icon, fontSize = 26.sp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(2.dp))
+                Text(e.kind.label + "  •  " + sizeText(e.size), color = Muted, fontSize = 12.sp)
+            }
+            TextButton(onClick = { Actions.share(ctx, e) }) { Text("مشاركة", color = Red) }
+        }
+    }
+}
+
+fun sizeText(b: Long): String =
+    if (b >= 1_048_576L) String.format(Locale.US, "%.1f MB", b / 1048576.0)
+    else String.format(Locale.US, "%d KB", maxOf(1L, b / 1024))
