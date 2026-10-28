@@ -19,6 +19,7 @@ enum class Kind(val icon: String, val label: String) {
     PDF("📄", "PDF"),
     IMAGE("🖼️", "صورة"),
     DOC("📝", "مستند"),
+    TEXT("📃", "نص"),
     OTHER("📁", "ملف")
 }
 
@@ -29,6 +30,10 @@ data class Entry(
     val mime: String,
     val size: Long
 )
+
+/** ملفات Word الحديثة (docx) والملفات النصية بتتفتح جوه التطبيق عشان تقدر تسمع وتقرا مع بعض. */
+val Entry.isDocx: Boolean get() = mime.contains("wordprocessingml")
+val Entry.opensInApp: Boolean get() = kind != Kind.OTHER && (kind != Kind.DOC || isDocx)
 
 data class Section(val title: String, val entries: List<Entry>)
 
@@ -99,10 +104,11 @@ object Repo {
 
     private fun kindOf(ext: String): Kind = when (ext) {
         "mp4", "mpg", "mpeg", "mkv", "mov" -> Kind.VIDEO
-        "mp3", "m4a", "wav", "aac" -> Kind.AUDIO
+        "mp3", "m4a", "wav", "aac", "ogg", "opus", "flac", "amr" -> Kind.AUDIO
         "pdf" -> Kind.PDF
-        "jpg", "jpeg", "png" -> Kind.IMAGE
+        "jpg", "jpeg", "png", "webp" -> Kind.IMAGE
         "doc", "docx" -> Kind.DOC
+        "txt", "md", "srt", "vtt" -> Kind.TEXT
         else -> Kind.OTHER
     }
 
@@ -110,6 +116,7 @@ object Repo {
         "doc" -> "application/msword"
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "mpg", "mpeg" -> "video/mpeg"
+        "txt", "md", "srt", "vtt" -> "text/plain"
         else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
     }
 

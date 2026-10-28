@@ -1,6 +1,7 @@
 package com.stonx.turkish
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +92,21 @@ fun App() {
 
     var viewing by remember { mutableStateOf<Entry?>(null) }
 
+    val audio = rememberAudio()
+    var dockExpanded by remember { mutableStateOf(false) }
+    val onAudio: (Entry, String) -> Unit = { e, sub ->
+        if (audio != null) {
+            audio.play(ctx, e, sub)
+            dockExpanded = true
+        } else {
+            Toast.makeText(ctx, "المشغل لسه بيجهز، جرّب تاني", Toast.LENGTH_SHORT).show()
+        }
+    }
+    // الفيديو له مشغل خاص بيه، فنوقف الصوت لما يتفتح
+    LaunchedEffect(viewing) {
+        if (viewing?.kind == Kind.VIDEO) audio?.player?.pause()
+    }
+
     BackHandler(enabled = selected != null || viewing != null) {
         if (viewing != null) viewing = null else selected = null
     }
@@ -115,33 +131,46 @@ fun App() {
     }
 
     Scaffold(containerColor = Bg) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            val list = lectures
-            val sel = selected
-            when {
-                root == null -> Welcome { picker.launch(null) }
-                list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Red)
-                }
-                list.isEmpty() -> Empty { picker.launch(null) }
-                sel != null -> Box(Modifier.fillMaxSize()) {
-                    LectureScreen(sel, onView = { viewing = it }) { selected = null }
-                    val v = viewing
-                    if (v != null) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(Bg)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {}
-                        ) {
-                            Viewer(v) { viewing = null }
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val list = lectures
+                val sel = selected
+                when {
+                    root == null -> Welcome { picker.launch(null) }
+                    list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Red)
+                    }
+                    list.isEmpty() -> Empty { picker.launch(null) }
+                    sel != null -> Box(Modifier.fillMaxSize()) {
+                        LectureScreen(
+                            sel,
+                            playingId = audio?.mediaId,
+                            onView = { e ->
+                                if (e.kind == Kind.AUDIO) onAudio(e, "المحاضرة " + String.format(Locale.US, "%02d", sel.number))
+                                else viewing = e
+                            }
+                        ) { selected = null }
+                        val v = viewing
+                        if (v != null) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Bg)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {}
+                            ) {
+                                Viewer(v) { viewing = null }
+                            }
                         }
                     }
+                    else -> LectureList(list, onOpen = { selected = it }) { picker.launch(null) }
                 }
-                else -> LectureList(list, onOpen = { selected = it }) { picker.launch(null) }
+            }
+            val a = audio
+            if (a != null && a.hasMedia && viewing?.kind != Kind.VIDEO) {
+                AudioDock(a, dockExpanded) { dockExpanded = it }
             }
         }
     }
@@ -242,7 +271,7 @@ fun LectureCard(l: Lecture, onClick: () -> Unit) {
 }
 
 @Composable
-fun LectureScreen(l: Lecture, onView: (Entry) -> Unit, onBack: () -> Unit) {
+fun LectureScreen(l: Lecture, playingId: String?, onView: (Entry) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var sections by remember { mutableStateOf<List<Section>?>(null) }
 
@@ -281,7 +310,7 @@ fun LectureScreen(l: Lecture, onView: (Entry) -> Unit, onBack: () -> Unit) {
                             color = Red, modifier = Modifier.padding(top = 8.dp)
                         )
                     }
-                    items(s.entries) { e -> EntryRow(e, onView) }
+                    items(s.entries) { e -> EntryRow(e, e.uri.toString() == playingId, onView) }
                 }
             }
         }
@@ -289,7 +318,7 @@ fun LectureScreen(l: Lecture, onView: (Entry) -> Unit, onBack: () -> Unit) {
 }
 
 @Composable
-fun EntryRow(e: Entry, onView: (Entry) -> Unit) {
+fun EntryRow(e: Entry, playing: Boolean, onView: (Entry) -> Unit) {
     val ctx = LocalContext.current
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -298,7 +327,7 @@ fun EntryRow(e: Entry, onView: (Entry) -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable {
-                if (e.kind == Kind.DOC || e.kind == Kind.OTHER) Actions.open(ctx, e) else onView(e)
+                if (e.opensInApp) onView(e) else Actions.open(ctx, e)
             }
     ) {
         Row(
@@ -310,7 +339,11 @@ fun EntryRow(e: Entry, onView: (Entry) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(2.dp))
-                Text(e.kind.label + "  •  " + sizeText(e.size), color = Muted, fontSize = 12.sp)
+                if (playing) {
+                    Text("▶ شغال دلوقتي", color = Red, fontSize = 12.sp)
+                } else {
+                    Text(e.kind.label + "  •  " + sizeText(e.size), color = Muted, fontSize = 12.sp)
+                }
             }
             TextButton(onClick = { Actions.share(ctx, e) }) { Text("مشاركة", color = Red) }
         }
