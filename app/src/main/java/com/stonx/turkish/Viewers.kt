@@ -42,7 +42,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,9 +80,10 @@ fun Viewer(e: Entry, onBack: () -> Unit) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (e.kind) {
-                Kind.VIDEO, Kind.AUDIO -> MediaPlayerView(e)
+                Kind.VIDEO -> MediaPlayerView(e)
                 Kind.IMAGE -> ImageViewer(e)
                 Kind.PDF -> PdfViewer(e)
+                Kind.TEXT, Kind.DOC -> TextViewer(e)
                 else -> {}
             }
         }
@@ -129,36 +129,18 @@ fun MediaPlayerView(e: Entry) {
         exo.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
-    val isAudio = e.kind == Kind.AUDIO
     Column(Modifier.fillMaxSize()) {
-        if (isAudio) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🎧", fontSize = 90.sp)
-                    Text(
-                        e.title, fontSize = 18.sp, textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                }
-            }
-        }
-        val pvMod = if (isAudio) Modifier.fillMaxWidth().height(170.dp)
-        else Modifier.weight(1f).fillMaxWidth()
         AndroidView(
-            modifier = pvMod,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             factory = { c ->
                 PlayerView(c).apply {
                     player = exo
                     useController = true
-                    if (isAudio) {
-                        controllerShowTimeoutMs = 0
-                        controllerHideOnTouch = false
-                    }
                     showController()
                 }
             }
         )
-        val speeds = listOf(0.75f, 1f, 1.25f, 1.5f)
+        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
