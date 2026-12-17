@@ -127,7 +127,7 @@ object Content {
     /** أقسام محاضرة واحدة (التحضير / الجمل) مع كل الإدخالات. */
     fun lecture(ctx: Context, number: Int): List<Section> {
         val dir = contentDir(ctx)
-        val prefix = "Lecture_%02d/".format(number)
+        val prefix = String.format(java.util.Locale.US, "Lecture_%02d/", number)
         val items = readManifest(ctx).filter { it.path.startsWith(prefix) }
         // تجميع حسب المجلد الفرعي المباشر
         data class SecAcc(val order: Int, val title: String, val raws: MutableList<RawItem> = mutableListOf())
