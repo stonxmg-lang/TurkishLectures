@@ -86,10 +86,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    var root by remember { mutableStateOf(Repo.savedRoot(ctx)) }
+    var ready by remember { mutableStateOf(Content.isBaseReady(ctx)) }
     var lectures by remember { mutableStateOf<List<Lecture>?>(null) }
     var selected by remember { mutableStateOf<Lecture?>(null) }
-
     var viewing by remember { mutableStateOf<Entry?>(null) }
 
     val audio = rememberAudio()
@@ -102,30 +101,18 @@ fun App() {
             Toast.makeText(ctx, "المشغل لسه بيجهز، جرّب تاني", Toast.LENGTH_SHORT).show()
         }
     }
-    // الفيديو له مشغل خاص بيه، فنوقف الصوت لما يتفتح
     LaunchedEffect(viewing) {
         if (viewing?.kind == Kind.VIDEO) audio?.player?.pause()
     }
-
     BackHandler(enabled = selected != null || viewing != null) {
         if (viewing != null) viewing = null else selected = null
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            Repo.saveRoot(ctx, uri)
-            selected = null
-            viewing = null
-            root = uri
-        }
-    }
-
-    LaunchedEffect(root) {
-        lectures = null
-        val r = root
-        if (r != null) {
+    // أول تشغيل: فكّ المحتوى المدمج، وبعدها حمّل قائمة المحاضرات
+    LaunchedEffect(ready) {
+        if (ready) {
             lectures = withContext(Dispatchers.IO) {
-                runCatching { Repo.scan(ctx, r) }.getOrDefault(emptyList())
+                runCatching { Content.lectures(ctx) }.getOrDefault(emptyList())
             }
         }
     }
@@ -136,11 +123,10 @@ fun App() {
                 val list = lectures
                 val sel = selected
                 when {
-                    root == null -> Welcome { picker.launch(null) }
+                    !ready -> SetupScreen { ready = true }
                     list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Red)
                     }
-                    list.isEmpty() -> Empty { picker.launch(null) }
                     sel != null -> Box(Modifier.fillMaxSize()) {
                         LectureScreen(
                             sel,
@@ -165,7 +151,7 @@ fun App() {
                             }
                         }
                     }
-                    else -> LectureList(list, onOpen = { selected = it }) { picker.launch(null) }
+                    else -> LectureList(list, onOpen = { selected = it })
                 }
             }
             val a = audio
@@ -177,54 +163,41 @@ fun App() {
 }
 
 @Composable
-fun Welcome(onPick: () -> Unit) {
+fun SetupScreen(onReady: () -> Unit) {
+    val ctx = LocalContext.current
+    var done by remember { mutableStateOf(0) }
+    var total by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching { Content.extractBase(ctx) { d, t -> done = d; total = t } }
+        }
+        onReady()
+    }
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("تعلم التركية", fontSize = 32.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "اختر مجلد المحاضرات مرة واحدة، وبعدها يفتح تلقائياً",
-            color = Muted, textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(28.dp))
-        Button(onClick = onPick) { Text("اختر مجلد المحاضرات") }
-    }
-}
-
-@Composable
-fun Empty(onPick: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "ما لقيتش محاضرات في المجلد ده.\nاختر المجلد اللي جواه Lecture_01 وما بعده.",
-            color = Muted, textAlign = TextAlign.Center
-        )
+        Spacer(Modifier.height(16.dp))
+        Text("بنجهّز المحتوى لأول مرة…", color = Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onPick) { Text("اختر مجلد تاني") }
+        CircularProgressIndicator(color = Red)
+        if (total > 0) {
+            Spacer(Modifier.height(12.dp))
+            Text("$done / $total", color = Muted, fontSize = 13.sp)
+        }
     }
 }
 
 @Composable
-fun LectureList(items: List<Lecture>, onOpen: (Lecture) -> Unit, onChangeFolder: () -> Unit) {
+fun LectureList(items: List<Lecture>, onOpen: (Lecture) -> Unit) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("تعلم التركية", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onChangeFolder) { Text("تغيير المجلد", color = Muted) }
-            }
+            Text("تعلم التركية", fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
         }
         items(items) { l -> LectureCard(l) { onOpen(l) } }
@@ -273,11 +246,12 @@ fun LectureCard(l: Lecture, onClick: () -> Unit) {
 @Composable
 fun LectureScreen(l: Lecture, playingId: String?, onView: (Entry) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    var sections by remember { mutableStateOf<List<Section>?>(null) }
+    var sections by remember(l.number) { mutableStateOf<List<Section>?>(null) }
+    var refresh by remember { mutableStateOf(0) }
 
-    LaunchedEffect(l.uri) {
+    LaunchedEffect(l.number, refresh) {
         sections = withContext(Dispatchers.IO) {
-            runCatching { Repo.loadLecture(ctx, l.uri) }.getOrDefault(emptyList())
+            runCatching { Content.lecture(ctx, l.number) }.getOrDefault(emptyList())
         }
     }
 
@@ -310,7 +284,9 @@ fun LectureScreen(l: Lecture, playingId: String?, onView: (Entry) -> Unit, onBac
                             color = Red, modifier = Modifier.padding(top = 8.dp)
                         )
                     }
-                    items(s.entries) { e -> EntryRow(e, e.uri.toString() == playingId, onView) }
+                    items(s.entries) { e ->
+                        EntryRow(e, e.uri.toString() == playingId, onView) { refresh++ }
+                    }
                 }
             }
         }
@@ -318,8 +294,13 @@ fun LectureScreen(l: Lecture, playingId: String?, onView: (Entry) -> Unit, onBac
 }
 
 @Composable
-fun EntryRow(e: Entry, playing: Boolean, onView: (Entry) -> Unit) {
+fun EntryRow(e: Entry, playing: Boolean, onView: (Entry) -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
+    val isVideo = e.kind == Kind.VIDEO
+    val needsDownload = isVideo && !e.available
+    val dlProgress = DownloadState.progress[e.file.path]
+    val downloading = dlProgress != null
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = Card,
@@ -327,7 +308,15 @@ fun EntryRow(e: Entry, playing: Boolean, onView: (Entry) -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable {
-                if (e.opensInApp) onView(e) else Actions.open(ctx, e)
+                when {
+                    downloading -> {}
+                    needsDownload -> DownloadState.enqueue(ctx, e) { ok ->
+                        if (ok) onChanged()
+                        else Toast.makeText(ctx, "فشل التنزيل، جرّب تاني", Toast.LENGTH_SHORT).show()
+                    }
+                    e.opensInApp -> onView(e)
+                    else -> Actions.open(ctx, e)
+                }
             }
     ) {
         Row(
@@ -339,13 +328,30 @@ fun EntryRow(e: Entry, playing: Boolean, onView: (Entry) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(2.dp))
-                if (playing) {
-                    Text("▶ شغال دلوقتي", color = Red, fontSize = 12.sp)
-                } else {
-                    Text(e.kind.label + "  •  " + sizeText(e.size), color = Muted, fontSize = 12.sp)
+                when {
+                    downloading -> {
+                        val p = dlProgress ?: 0f
+                        Text("بيتنزّل… ${(p * 100).toInt()}%", color = Red, fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { p.coerceIn(0f, 1f) },
+                            color = Red,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    playing -> Text("▶ شغال دلوقتي", color = Red, fontSize = 12.sp)
+                    needsDownload -> Text(
+                        "فيديو  •  ${sizeText(e.size)}  •  اضغط للتنزيل",
+                        color = Muted, fontSize = 12.sp
+                    )
+                    else -> Text(e.kind.label + "  •  " + sizeText(e.size), color = Muted, fontSize = 12.sp)
                 }
             }
-            TextButton(onClick = { Actions.share(ctx, e) }) { Text("مشاركة", color = Red) }
+            when {
+                downloading -> {}
+                needsDownload -> Text("⬇", color = Red, fontSize = 22.sp)
+                else -> TextButton(onClick = { Actions.share(ctx, e) }) { Text("مشاركة", color = Red) }
+            }
         }
     }
 }
