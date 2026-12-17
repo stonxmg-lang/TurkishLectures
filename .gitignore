@@ -3,3 +3,5 @@ build/
 local.properties
 *.iml
 .idea/
+# Gradle wrapper يحتاج jar، فما نتجاهلوش
+!gradle/wrapper/gradle-wrapper.jar

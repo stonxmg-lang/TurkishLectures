@@ -1,23 +1,37 @@
 name: Build APK
+
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
+  pull_request:
   workflow_dispatch:
+
+# يلغي أي بناء قديم لنفس الفرع لما تيجي دفعة جديدة
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v3
+          java-version: "17"
+
+      # كاش للاعتماديات + نتائج البناء عبر التشغيلات
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
+          cache-read-only: false
+
       - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --build-cache --no-daemon --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: TurkishLectures-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
