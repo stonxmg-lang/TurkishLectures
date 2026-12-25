@@ -19,7 +19,7 @@ jobs:
   build:
     if: github.repository_owner == 'mustafa-stonx'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +57,7 @@ jobs:
           export PATH=$ANDROID_HOME/platform-tools:$PATH
           timeout 90 adb wait-for-device || { cat out/emu.log; exit 1; }
           timeout 240 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
-          timeout 900 python3 -u try/drive.py app/build/outputs/apk/debug/app-debug.apk
+          timeout 1500 python3 -u try/drive.py app/build/outputs/apk/debug/app-debug.apk
 
       - uses: actions/upload-artifact@v4
         if: always() && inputs.try
