@@ -11,8 +11,15 @@ android {
         applicationId = "com.stonx.turkish"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
+    }
+
+    // مفتاح توقيع ثابت في البناء على GitHub، عشان التحديث يركب فوق القديم
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("DEBUG_KEYSTORE")?.let { storeFile = file(it) }
+        }
     }
 
     buildTypes {

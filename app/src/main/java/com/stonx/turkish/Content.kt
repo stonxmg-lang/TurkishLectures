@@ -18,7 +18,7 @@ object Content {
         "https://github.com/stonxmg-lang/turkish-lectures-content/releases/download/v1/"
 
     private const val PREFS = "content"
-    private const val KEY_READY = "base_ready_v1"
+    private const val KEY_READY = "base_ready_v2"
 
     fun contentDir(ctx: Context): File =
         File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "content").apply { mkdirs() }
@@ -76,21 +76,8 @@ object Content {
         }
     }
 
-    private val stemNames = mapOf(
-        "video" to "فيديو", "notes" to "ملاحظات", "image" to "صورة", "audio" to "تسجيل صوتي"
-    )
-
-    private fun leadingNum(name: String): Int? =
-        Regex("^(\\d+)").find(name)?.value?.toIntOrNull()
-
-    private fun pretty(fileName: String): String {
-        val dot = fileName.lastIndexOf('.')
-        val stem = if (dot > 0) fileName.substring(0, dot) else fileName
-        return stemNames[stem] ?: stem.replace(Regex("^\\d+_"), "").replace('_', ' ')
-    }
-
     // ---- نموذج داخلي مبني من الـmanifest ----
-    private class RawItem(val path: String, val kind: Kind, val size: Long, val asset: String?)
+    private class RawItem(val path: String, val title: String, val kind: Kind, val size: Long, val asset: String?)
 
     private fun readManifest(ctx: Context): List<RawItem> {
         val txt = ctx.assets.open("manifest.json").bufferedReader().use { it.readText() }
@@ -101,6 +88,7 @@ object Content {
             out.add(
                 RawItem(
                     o.getString("path"),
+                    o.getString("title"),
                     runCatching { Kind.valueOf(o.getString("kind")) }.getOrDefault(Kind.OTHER),
                     o.optLong("size", 0L),
                     o.optString("asset", "").ifBlank { null }
@@ -145,18 +133,11 @@ object Content {
             acc.raws.add(it)
         }
         return secs.values.sortedBy { it.order }.map { acc ->
-            val sorted = acc.raws.sortedWith(
-                compareBy({ leadingNum(it.path.substringAfterLast('/')) ?: 9999 }, { it.path })
-            )
-            // بادئة للمجلدات الأعمق جوه القسم
-            val entries = sorted.map { r ->
-                val tail = r.path.removePrefix(prefix).substringAfter('/') // داخل القسم
-                val parts = tail.split('/')
-                val deep = if (parts.size > 1) parts.dropLast(1).joinToString(" • ") { it.replace('_', ' ') } + " • " else ""
+            // الترتيب والعناوين من الـmanifest نفسه (بترتيب فولدرات Drive)
+            val entries = acc.raws.map { r ->
                 val file = File(dir, r.path)
-                val title = deep + pretty(parts.last())
                 Entry(
-                    title = title,
+                    title = r.title,
                     kind = r.kind,
                     file = file,
                     mime = mimeOf(r.path),
@@ -176,7 +157,7 @@ object Content {
             val file = File(dir, r.path)
             val ok = file.exists() && (r.size <= 0 || file.length() == r.size)
             if (ok) null
-            else Entry(pretty(r.path.substringAfterLast('/')), Kind.VIDEO, file,
+            else Entry(r.title, Kind.VIDEO, file,
                 mimeOf(r.path), r.size, r.asset, false)
         }
     }
