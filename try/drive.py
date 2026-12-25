@@ -1,4 +1,5 @@
-"""يفتح التطبيق على محاكي ويقارن اللي على الشاشة بالـmanifest: الأسماء والترتيب، وتنزيل فيديو، والتحديث من نسخة قديمة."""
+"""يفتح التطبيق على محاكي ويقارن اللي على الشاشة بالـmanifest: الأسماء والترتيب، وتنزيل فيديو، والتحديث من نسخة قديمة.
+مع update: يثبّت نسخة أقدم ويحدّثها من جوه التطبيق للنسخة المنشورة على GitHub."""
 import json, os, re, subprocess as sp, sys, time
 P = 'com.stonx.turkish'
 C = f'/sdcard/Android/data/{P}/files/content'
@@ -20,16 +21,36 @@ def nodes():
     return out
 def events(): return sh("logcat -d -b all | grep -E 'FATAL EXCEPTION|ExoPlaybackException|am_crash|am_anr|(wm_relaunch|wm_destroy|wm_create|am_proc_died|configuration_changed).*' | grep -E 'turkish|configuration_changed|FATAL|Exo' | tail -25")
 def fail(m): shot('failed'); say('FAILED', m, [n[0] for n in nodes()]); print(events()); sys.exit(1)
-def find(what, wait=20, scroll=False):
+def find(what, wait=20, scroll=False, exact=False):
     end = time.time() + wait
     while time.time() < end:
-        hit = [n for n in nodes() if n[0] == what or (not scroll and what in n[0])]
+        hit = [n for n in nodes() if n[0] == what or (not scroll and not exact and what in n[0])]
         if hit: return hit[0]
         if scroll: swipe()
     fail('not found: ' + what)
 def tap(n): sh(f'input tap {(n[1] + n[3]) // 2} {(n[2] + n[4]) // 2}'); time.sleep(1.2)
 def swipe(): sh('input swipe 540 1750 540 950 700'); time.sleep(.5)
 def start(): say(sh(f'am start -W -n {P}/.MainActivity').split()[-1]); find('المحاضرة 01', 120)
+
+def version(): return re.search(r'versionName=(\S+)', sh(f'dumpsys package {P}'))[1]
+def try_update():
+    old = version(); sh(f'am start -W -n {P}/.MainActivity'); find('فيه تحديث جديد', 120); shot('u1-offer')
+    say([n[0] for n in nodes()]); sh(f"mkdir -p {C}; echo keep > {C}/keep.txt")
+    tap(find('تحديث', exact=True)); tap(find('Allow', exact=True)); shot('u2-permission')
+    tap(find('افتح الإعداد', exact=True)); tap(find('Allow from this source')); shot('u3-setting')
+    sh('input keyevent 4'); time.sleep(3); sh(f'am start -n {P}/.MainActivity')
+    end, seen = time.time() + 300, set()
+    while version() == old:
+        if time.time() > end: fail('the update did not install')
+        N = nodes(); names = [n[0] for n in N]
+        if str(names) not in seen: seen.add(str(names)); say(names[:8]); shot(f'u4-{len(seen):02d}')
+        if 'فيه تحديث جديد' in names or 'Update' in names: tap(next(n for n in N if n[0] in ('تحديث', 'Update')))
+        time.sleep(1)
+    say('OK updated', old, '->', version()); time.sleep(5); start(); shot('u5-after')
+    if any('تحديث جديد' in n[0] for n in nodes()): fail('offered again')
+    if sh(f'cat {C}/keep.txt').strip() != 'keep': fail('files were lost')
+    if 'update.apk' in sh(f'ls /data/data/{P}/cache/updates'): fail('the downloaded file is still there')
+    print(events()); say('ALL OK'); sys.exit()
 
 def read_lecture():
     """كل الصفوف بالترتيب: (القسم، العنوان، النوع)."""
@@ -48,7 +69,9 @@ def read_lecture():
 
 adb('root'); time.sleep(3); adb('wait-for-device'); os.makedirs('out', exist_ok=True)
 sh('settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; settings put system screen_off_timeout 1800000; svc power stayon true; input keyevent 224; wm dismiss-keyguard')
-say(adb('install', sys.argv[1]).strip()); start()
+say(adb('install', sys.argv[1]).strip())
+if 'update' in sys.argv: time.sleep(30); try_update()
+start()
 time.sleep(30)  # المحاكي بيكمّل تجهيز الواجهة بعد أول تشغيل
 print(events()); sh(f'am force-stop {P}; logcat -b all -c'); start(); shot('00-list')
 
@@ -67,7 +90,7 @@ say('OK unpacked', sum(i['bundled'] for i in items))
 
 # تحديث من نسخة قديمة: الملفات الجديدة لازم تتفك
 pic = f"{C}/{next(i['path'] for i in items if i['kind'] == 'IMAGE')}"
-sh(f"am force-stop {P}; rm '{pic}'; run-as {P} sed -i s/base_ready_v2/base_ready_v1/ shared_prefs/content.xml"); start()
+sh(f"am force-stop {P}; rm '{pic}'; cd /data/data/{P}/shared_prefs && sed s/base_ready_v2/base_ready_v1/ content.xml > /data/local/tmp/c.xml && cat /data/local/tmp/c.xml > content.xml && grep -c base_ready_v1 content.xml"); start()
 if 'No such' in sh(f"ls '{pic}'"): fail('update did not unpack the new file')
 say('OK update from an older version')
 

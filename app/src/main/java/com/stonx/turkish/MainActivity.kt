@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     App()
+                    UpdateCheck()
                 }
             }
         }
